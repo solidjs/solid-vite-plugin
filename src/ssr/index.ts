@@ -373,6 +373,13 @@ export interface NodeServerOptions {
    * @default true
    */
   precompress?: boolean;
+  /**
+   * Index top-level client files and directories at server startup to skip
+   * filesystem lookups for unrelated routes. Restart to pick up new top-level names.
+   *
+   * @default true
+   */
+  staticIndex?: boolean;
 }
 
 // Server-only start-mode request handler; also the server bundle's entry so a
@@ -445,6 +452,7 @@ interface NodeEntryConfig {
   entry: string;
   /** The client build has `.br` / `.gz` variants to serve. */
   precompressed: boolean;
+  staticIndex?: boolean;
 }
 
 /**
@@ -2028,6 +2036,8 @@ export function startServe(
               spa: clientMode,
               entry: NODE_ENTRY_FILE,
               precompressed: precompress,
+              staticIndex:
+                typeof options.nodeServer === 'object' ? options.nodeServer.staticIndex : undefined,
             },
             serverDirName,
           );

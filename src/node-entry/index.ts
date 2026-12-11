@@ -5,7 +5,7 @@
 // directly; `listener`, `createListener` and `serve` are exported for
 // mounting into an existing http server or framework.
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
-import { createReadStream } from 'node:fs';
+import { createReadStream, readdirSync } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import path from 'node:path';
 import { pipeline } from 'node:stream/promises';
@@ -29,6 +29,7 @@ declare const SOLID_NODE_CONFIG: {
   entry: string;
   /** The build wrote `.br` / `.gz` variants beside the client files. */
   precompressed: boolean;
+  staticIndex?: boolean;
 };
 
 const { clientDir, assetsDir, base, spa, entry, precompressed } = SOLID_NODE_CONFIG;
@@ -37,6 +38,22 @@ const clientRoot = path.resolve(here, clientDir);
 const assetsRoot = assetsDir ? path.join(clientRoot, assetsDir) + path.sep : null;
 // Only a root-relative base prefixes same-origin paths (cf. joinBase).
 const basePrefix = base.startsWith('/') ? base.replace(/\/$/, '') : '';
+
+// A match is only a hint to try the filesystem, including on case-insensitive volumes.
+function indexKey(name: string): string {
+  return name.normalize().toLowerCase();
+}
+
+function indexClientRoot(): Set<string> | null {
+  try {
+    return new Set(readdirSync(clientRoot).map(indexKey));
+  } catch {
+    // A missing or unreadable directory must not prevent the server from starting.
+    return null;
+  }
+}
+
+const staticRoots = SOLID_NODE_CONFIG.staticIndex === false ? null : indexClientRoot();
 
 const MIME: Record<string, string> = {
   '.js': 'text/javascript; charset=utf-8',
@@ -132,7 +149,14 @@ function staticFile(pathname: string): string | null {
   // path.join normalizes `..` segments; anything that resolved outside the
   // client build is not a static file.
   const file = path.join(clientRoot, decoded);
-  return file.startsWith(clientRoot + path.sep) ? file : null;
+  if (!file.startsWith(clientRoot + path.sep)) return null;
+  if (staticRoots) {
+    const start = clientRoot.length + 1;
+    const end = file.indexOf(path.sep, start);
+    const name = file.slice(start, end === -1 ? undefined : end);
+    if (!staticRoots.has(indexKey(name))) return null;
+  }
+  return file;
 }
 
 export interface ListenerOptions {
