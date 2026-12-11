@@ -77,9 +77,16 @@ describe('precompressDir', () => {
 
 type Reply = { status: number; headers: Record<string, unknown>; body: Buffer };
 
+type EntryOptions = { staticIndex?: boolean; base?: string; spa?: boolean };
+
 // The entry as it ships: the runtime bundle behind the generated config
 // header, beside a stub server.js (see nodeEntryCode in src/ssr/index.ts).
-async function emitNodeEntry(serverDir: string, clientDir: string, precompressed: boolean) {
+async function emitNodeEntry(
+  serverDir: string,
+  clientDir: string,
+  precompressed: boolean,
+  options: EntryOptions,
+) {
   const bundle = await rolldown({
     input: fileURLToPath(new URL('./node-entry/index.ts', import.meta.url)),
     platform: 'node',
@@ -95,8 +102,8 @@ async function emitNodeEntry(serverDir: string, clientDir: string, precompressed
     spa: false,
     entry: 'node.js',
     precompressed,
+    ...options,
   };
-  mkdirSync(serverDir, { recursive: true });
   writeFileSync(
     path.join(serverDir, 'server.js'),
     `export const handleRequest = async () => new Response('from handler', { status: 404 });\n`,
@@ -106,9 +113,13 @@ async function emitNodeEntry(serverDir: string, clientDir: string, precompressed
   return file;
 }
 
-async function startListener(clientDir: string, precompressed: boolean) {
-  const serverDir = path.join(root, precompressed ? 'server' : 'server-plain');
-  const entry = await emitNodeEntry(serverDir, clientDir, precompressed);
+async function startListener(
+  clientDir: string,
+  precompressed: boolean,
+  options: EntryOptions = {},
+) {
+  const serverDir = mkdtempSync(path.join(root, 'server-'));
+  const entry = await emitNodeEntry(serverDir, clientDir, precompressed, options);
   const { createListener } = await import(/* @vite-ignore */ pathToFileURL(entry).href);
   const server = createServer(createListener());
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -211,6 +222,64 @@ describe('node entry static negotiation', () => {
     expect(res.status).toBe(404);
     expect(res.headers['content-encoding']).toBeUndefined();
     expect(res.body.toString()).toBe('from handler');
+  });
+
+  it('serves new top-level files immediately when staticIndex is disabled', async () => {
+    const live = await startListener(clientDir, true, { staticIndex: false });
+    try {
+      writeFileSync(path.join(clientDir, 'late'), 'live');
+      expect((await get('/late')).body.toString()).toBe('from handler');
+      expect((await live.get('/late')).body.toString()).toBe('live');
+    } finally {
+      live.server.close();
+    }
+  });
+
+  it('indexes only top-level names, after decoding the path and stripping the base', async () => {
+    const dir = path.join(root, 'indexed');
+    mkdirSync(path.join(dir, 'uploads'), { recursive: true });
+    writeFileSync(path.join(dir, 'robots'), 'existing');
+    const indexed = await startListener(dir, true, { base: '/app/' });
+    try {
+      expect((await indexed.get('/app/%72obots?x=1')).body.toString()).toBe('existing');
+      expect((await indexed.get('/robots')).status).toBe(404);
+      rmSync(path.join(dir, 'robots'));
+      expect((await indexed.get('/app/robots')).status).toBe(404);
+
+      writeFileSync(path.join(dir, 'uploads/new'), 'uploaded');
+      writeFileSync(path.join(dir, 'late'), 'new root');
+      expect((await indexed.get('/app/uploads/new')).body.toString()).toBe('uploaded');
+      expect((await indexed.get('/app/late')).body.toString()).toBe('from handler');
+    } finally {
+      indexed.server.close();
+    }
+  });
+
+  it('keeps the SPA fallback on indexed misses and negotiates compressed assets', async () => {
+    writeFileSync(path.join(clientDir, 'index.html'), 'shell');
+    const indexed = await startListener(clientDir, true, { spa: true });
+    try {
+      const page = await indexed.get('/products/42', { accept: 'text/html' });
+      expect(page.body.toString()).toBe('shell');
+      expect((await indexed.get('/products/42')).status).toBe(404);
+      const asset = await indexed.get('/assets/app.js', { 'accept-encoding': 'br' }, 'HEAD');
+      expect(asset.headers['content-encoding']).toBe('br');
+      expect(Number(asset.headers['content-length'])).toBe(brSize());
+    } finally {
+      indexed.server.close();
+    }
+  });
+
+  it('falls back to live lookup if the client directory is missing at startup', async () => {
+    const dir = path.join(root, 'missing');
+    const indexed = await startListener(dir, false);
+    try {
+      mkdirSync(dir);
+      writeFileSync(path.join(dir, 'late'), 'available');
+      expect((await indexed.get('/late')).body.toString()).toBe('available');
+    } finally {
+      indexed.server.close();
+    }
   });
 
   it('ignores variants when the build did not precompress', async () => {

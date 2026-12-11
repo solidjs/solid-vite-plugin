@@ -392,6 +392,14 @@ app.use(createListener({ static: false }));
 app.listen(process.env.PORT || 3000);
 ```
 
+By default, the Node entry indexes the top-level names in `dist/client`
+once at startup. A request for `/products/42` skips the filesystem lookup
+if `products` is absent. Files added under existing directories are served
+immediately. Restart the server to pick up new top-level files or directories,
+or set `start: { nodeServer: { staticIndex: false } }` to discover them on
+each request. If the directory cannot be listed at startup, the server falls
+back to checking each request.
+
 `createListener({ static: false })` skips the file lookup and, in client
 mode, the `index.html` history fallback — the framework owns both.
 `createListener({ event: (req) => ({ ... }) })` merges extra fields over
