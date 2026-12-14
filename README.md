@@ -1274,6 +1274,18 @@ modules compile with no option. The plugin loads the package's `/vite`
 front end the first time it meets an `.rx` module, so a project without
 `.rx` files never loads it. A `.rx` entry in `frontends` replaces it.
 
+### Plugin API
+
+Other Vite plugins can read [`ssr`](#optionsssr) as `api.options.ssr` on the
+plugin named `solid` (typed by `SolidPluginApi`); it is `false` when omitted.
+A framework that server-renders pages can use it to report a missing
+`ssr: true`, which otherwise builds fine but never hydrates:
+
+```ts
+const solid = config.plugins.find((p) => p.name === 'solid');
+if (solid?.api?.options.ssr === false) reportMissingSsr();
+```
+
 ## Deployment contract
 
 Start mode ships no platform adapters. An app deploys through a provider

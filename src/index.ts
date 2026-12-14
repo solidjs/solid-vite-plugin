@@ -758,6 +758,14 @@ export interface Options {
   refresh?: boolean | RefreshOptions;
 }
 
+/** For frameworks that need to check the app's configuration, e.g. a missing `ssr: true`. */
+export interface SolidPluginApi {
+  readonly options: {
+    /** `false` when the option is omitted, so it can be compared directly. */
+    readonly ssr: boolean;
+  };
+}
+
 /** Options for the native HMR refresh transform (dev only). */
 export interface RefreshOptions {
   /**
@@ -1891,9 +1899,12 @@ export default function solidPlugin(options: Partial<Options> = {}): Plugin[] {
     return nativeTsrxCss(result);
   }
 
-  const mainPlugin: Plugin = {
+  const mainPlugin: Plugin<SolidPluginApi> = {
     name: 'solid',
     enforce: 'pre',
+    api: {
+      options: { ssr: !!options.ssr },
+    },
 
     async config(userConfig, { command }) {
       // We inject the dev mode only if the user explicitly wants it or if we are in dev (serve) mode
