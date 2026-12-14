@@ -1276,14 +1276,18 @@ front end the first time it meets an `.rx` module, so a project without
 
 ### Plugin API
 
-Other Vite plugins can read [`ssr`](#optionsssr) as `api.options.ssr` on the
-plugin named `solid` (typed by `SolidPluginApi`); it is `false` when omitted.
-A framework that server-renders pages can use it to report a missing
-`ssr: true`, which otherwise builds fine but never hydrates:
+Other Vite plugins can read the configured [`ssr`](#optionsssr) option as
+`api.options.ssr` on the plugin named `solid`; it is `false` when omitted. A
+framework that server-renders pages can use it to detect a missing
+`ssr: true`. It reports the option as written, not a `solid.hydratable`
+override. Vite types `api` as `any`, so annotate it to keep the type checks:
 
 ```ts
+import type { SolidPluginApi } from '@solidjs/vite-plugin';
+
 const solid = config.plugins.find((p) => p.name === 'solid');
-if (solid?.api?.options.ssr === false) reportMissingSsr();
+const api: SolidPluginApi | undefined = solid?.api;
+if (api?.options.ssr === false) reportMissingSsr();
 ```
 
 ## Deployment contract

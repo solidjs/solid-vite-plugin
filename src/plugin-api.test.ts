@@ -1,11 +1,32 @@
+import { resolveConfig } from 'vite';
 import { expect, it } from 'vitest';
-import solidPlugin from './index.js';
+import solidPlugin, { type SolidPluginApi } from './index.js';
 
 it.each([
-  [{ ssr: true }, true],
-  [{ ssr: false }, false],
-  [{}, false],
-])('exposes ssr from %o as %s', (options, ssr) => {
-  const solid = solidPlugin(options).find((p) => p.name === 'solid');
-  expect(solid?.api?.options.ssr).toBe(ssr);
+  [{ ssr: true }, 'serve', true],
+  [{ ssr: true }, 'build', true],
+  [{}, 'serve', false],
+  [{}, 'build', false],
+] as const)('exposes ssr from %o in %s as %s', async (options, command, expected) => {
+  let ssr: boolean | undefined;
+  await resolveConfig(
+    {
+      configFile: false,
+      logLevel: 'silent',
+      plugins: [
+        solidPlugin(options),
+        {
+          name: 'framework',
+          configResolved(config) {
+            const api: SolidPluginApi | undefined = config.plugins.find(
+              (p) => p.name === 'solid',
+            )?.api;
+            ssr = api?.options.ssr;
+          },
+        },
+      ],
+    },
+    command,
+  );
+  expect(ssr).toBe(expected);
 });
