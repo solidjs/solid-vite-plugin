@@ -2365,12 +2365,19 @@ export default function solidPlugin(options: Partial<Options> = {}): Plugin[] {
         // other's serializer ("cannot be parsed/serialized"). A server
         // component that lands after the shell flushes hits this: its
         // `sc:live` channel is a ReadableStream serialized into the document.
+        //
+        // `@solidjs/signals` needs it in builds only: left external, the
+        // bundle imports it bare and Node loads its prod copy, whose
+        // `OBSERVE` is undefined, so the bundled `solid-js` observe build
+        // throws on import (#563). In dev the module runner resolves that
+        // import, with `externalConditions`.
         if (!isTestMode && config.resolve.noExternal !== true) {
           const noExternal = config.resolve.noExternal;
           config.resolve.noExternal = [
             ...(Array.isArray(noExternal) ? noExternal : noExternal ? [noExternal] : []),
             'solid-js',
             '@solidjs/web',
+            ...(opts.command === 'build' ? ['@solidjs/signals'] : []),
             'seroval',
             'seroval-plugins',
           ];
