@@ -2592,8 +2592,15 @@ export default function solidPlugin(options: Partial<Options> = {}): Plugin[] {
           // solidjs/solid#3151). Reload the page: the honest cost, and there
           // is no client update to race with by construction.
           const clientEnv = devServer?.environments.client;
-          if (clientEnv && !clientEnv.moduleGraph.getModulesByFile(file)?.size) {
-            clientEnv.hot.send({ type: 'full-reload' });
+          if (clientEnv) {
+            const clientModules = [...(clientEnv.moduleGraph.getModulesByFile(file) ?? [])];
+            // A file a stylesheet only reads (Tailwind's content scan, `@import`)
+            // is in the graph as an id-less entry, not as code the browser loads.
+            // The stylesheet's own update covers it, unless the server runs it.
+            const handledByClient =
+              clientModules.some((module) => module.id != null) ||
+              (clientModules.length > 0 && !modules.some((module) => module.id != null));
+            if (!handledByClient) clientEnv.hot.send({ type: 'full-reload' });
           }
         }
         return [];
