@@ -90,6 +90,7 @@ import { removeClientBuildFile } from './build-files.js';
 import { createCssModuleClasses } from './css-module-classes.js';
 import { getEnvironmentConsumer, isRunnableEnvironment } from './environment.js';
 import { exactIds, extensionIds } from './hook-filters.js';
+import { createPlainStores, mayCreateStore } from './plain-stores.js';
 import { crawlFrameworkPkgs } from 'vitefu';
 
 /**
@@ -1647,6 +1648,8 @@ export default function solidPlugin(options: Partial<Options> = {}): Plugin[] {
   let publicDir = '';
   // CSS module class names inlined in builds (src/css-module-classes.ts).
   const cssModuleClasses = createCssModuleClasses();
+  // Client builds: stores made from a value, not derived (src/plain-stores.ts).
+  const plainStores = createPlainStores();
   let renderBuiltUrl = false;
   let logger: Logger | null = null;
   // Set in configResolved when a worker-targeted server build would carry
@@ -2524,6 +2527,7 @@ export default function solidPlugin(options: Partial<Options> = {}): Plugin[] {
       if (isBuild && isClientBuild(this)) {
         emittedLazyChunks.clear();
         emittedLazyChunkRefs.length = 0;
+        plainStores.reset();
       }
       // `ssr.target` is a property of the `ssr` environment specifically
       // (Vite reads it as `environment.name === 'ssr'` too), and that is the
@@ -2846,6 +2850,7 @@ export default manifest;`;
       // package, not re-labelled by this app's build.
       const sourceNames = getSourceNames(options.solid?.sourceNames, replaceDev, observe);
       const namePrimitives = !inNodeModules && sourceNames.primitives;
+      const findPlainStores = isBuild && !isSsr && !replaceDev;
 
       if (!(
         /\.[mc]?[tj]sx$/i.test(id) ||
@@ -2869,7 +2874,8 @@ export default manifest;`;
         // Same cheap pre-check as primitive naming: `transformLazy` only
         // rewrites `lazy` imported from `solid-js`, so other source cannot
         // change. SSR still appends `$$moduleUrl` below.
-        const needsCompiler = namePrimitives || mayCallLazy(code);
+        const createsStore = findPlainStores && mayCreateStore(code);
+        const needsCompiler = namePrimitives || createsStore || mayCallLazy(code);
         if (needsCompiler) {
           const compiler = await loadNativeCompiler();
 
@@ -2886,6 +2892,14 @@ export default manifest;`;
             if (named !== null) {
               code = named.code;
               maps.push(named.map);
+            }
+          }
+
+          if (createsStore) {
+            const plain = await plainStores.transform(this, compiler, code, id, id);
+            if (plain !== null) {
+              code = plain.code;
+              maps.push(plain.map);
             }
           }
 
@@ -3116,6 +3130,14 @@ export default manifest;`;
           }
         }
 
+        if (findPlainStores && mayCreateStore(code)) {
+          const plain = await plainStores.transform(this, compiler, code, id, generatedFilename);
+          if (plain !== null) {
+            code = plain.code;
+            maps.push(plain.map);
+          }
+        }
+
         const lazyResult = await compiler.transformLazyAsync(code, {
           filename: generatedFilename,
           sourceMap: true,
@@ -3163,6 +3185,14 @@ export default manifest;`;
           code: stripped.code,
           map: map == null ? null : stripped.map,
         };
+      }
+
+      if (findPlainStores && mayCreateStore(code)) {
+        const plain = await plainStores.transform(this, compiler, code, id, nativeFilename);
+        if (plain !== null) {
+          code = plain.code;
+          maps.push(plain.map);
+        }
       }
 
       const lazyResult = await compiler.transformLazyAsync(code, {
