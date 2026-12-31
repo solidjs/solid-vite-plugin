@@ -75,7 +75,14 @@ export type {
 } from './request-event.js';
 export type { DevAssetResolver } from './dev-manifest.js';
 import path from 'path';
-import type { EnvironmentModuleNode, FilterPattern, Logger, Plugin, ViteDevServer } from 'vite';
+import type {
+  EnvironmentModuleNode,
+  FilterPattern,
+  Logger,
+  Plugin,
+  Rolldown,
+  ViteDevServer,
+} from 'vite';
 import {
   createFilter,
   defaultClientConditions,
@@ -2424,6 +2431,17 @@ export default function solidPlugin(options: Partial<Options> = {}): Plugin[] {
 
     configResolved(config) {
       isBuild = config.command === 'build';
+      if (isBuild) {
+        // Vite's default turns `let hook = null` into `var`, and Oxc then keeps the code behind unset hooks.
+        const keepLet = (output?: Rolldown.OutputOptions) => ({ topLevelVar: false, ...output });
+        for (const { consumer, build } of Object.values(config.environments)) {
+          if (consumer !== 'client') continue;
+          const { output } = build.rolldownOptions;
+          build.rolldownOptions.output = Array.isArray(output)
+            ? output.map(keepLet)
+            : keepLet(output);
+        }
+      }
       isSsrBuild = !!config.build.ssr;
       base = config.base;
       publicDir = config.publicDir;
