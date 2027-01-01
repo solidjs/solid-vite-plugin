@@ -833,7 +833,14 @@ function findPackageDir(name: string, root: string): string | undefined {
   let dir = root;
   while (true) {
     const candidate = path.join(dir, 'node_modules', name);
-    if (existsSync(path.join(candidate, 'package.json'))) return candidate;
+    try {
+      if (existsSync(path.join(candidate, 'package.json'))) return candidate;
+    } catch (error) {
+      // Under Node's --permission, existsSync throws when the walk leaves
+      // the readable tree. Don't look for an optional package any further.
+      if ((error as NodeJS.ErrnoException).code === 'ERR_ACCESS_DENIED') return undefined;
+      throw error;
+    }
     const parent = path.dirname(dir);
     if (parent === dir) return undefined;
     dir = parent;

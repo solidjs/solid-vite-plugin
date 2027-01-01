@@ -1,9 +1,15 @@
+import fs, { existsSync } from 'fs';
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { build, type Rolldown } from 'vite';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { build, resolveConfig, type Rolldown } from 'vite';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import solidPlugin from './index.js';
+
+vi.mock(import('fs'), async (importOriginal) => {
+  const fs = await importOriginal();
+  return { ...fs, existsSync: vi.fn(fs.existsSync) };
+});
 
 let root: string;
 
@@ -42,6 +48,31 @@ afterAll(async () => {
 });
 
 describe('resolve.dedupe', () => {
+  it('keeps local packages but stops at a denied ancestor', async ({ onTestFinished }) => {
+    const app = path.join(root, 'packages/app');
+    await writePackage(app, { name: 'child' }, {});
+    await writePackage(path.join(app, 'node_modules/@solidjs/web'), { name: '@solidjs/web' }, {});
+
+    // solid-js is installed above the denied directory and must not be used.
+    const denied = path.join(root, 'packages/node_modules/solid-js/package.json');
+    vi.mocked(existsSync).mockImplementation((file) => {
+      if (file === denied) {
+        throw Object.assign(new Error('Access denied'), { code: 'ERR_ACCESS_DENIED' });
+      }
+      return fs.existsSync(file);
+    });
+    onTestFinished(() => {
+      vi.mocked(existsSync).mockReset();
+    });
+
+    const config = await resolveConfig(
+      { root: app, configFile: false, plugins: [solidPlugin()] },
+      'build',
+    );
+    expect(config.resolve.dedupe).toContain('@solidjs/web');
+    expect(config.resolve.dedupe).not.toContain('solid-js');
+  });
+
   // #112: dev deduped solid-js, but production builds bundled the nested copy too.
   it('bundles a single solid-js copy in production builds', async () => {
     const result = (await build({
